@@ -1,0 +1,27 @@
+# Only release sources belong in Git. Exclude screenshots, local runtimes and test data.
+/*
+!/.gitignore
+!/LICENSE
+!/THIRD_PARTY.md
+!/README.md
+!/build.ps1
+!/native.cmd
+!/engine.py
+!/src/
+/src/*
+!/src/*.java
+!/src/WinClick.c
+!/installer/
+/installer/*
+!/installer/*.cs
+!/installer/build.ps1
+!/installer/release.ps1
+!/installer/downloads.lock
+!/installer/licenses/
+/installer/licenses/*
+!/installer/licenses/*.txt
+!/tests/
+/tests/*
+!/tests/*.java
+!/tests/*.py
+!/tests/InstallStart.ps1

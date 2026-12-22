@@ -1,0 +1,15 @@
+Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms
+
+TranslateGemma 4B IT, Q4_K_M GGUF conversion by mradermacher.
+https://huggingface.co/mradermacher/translategemma-4b-it-GGUF
+https://gemma.ai/resources/terms/
+https://gemma.ai/resources/prohibited-use/
+
+M2M-100 418M int8: engine/model/LICENSE
+Python: engine/python/LICENSE.txt
+Python packages: engine/python/ocr5/*.dist-info and licenses/CTranslate2.txt
+OpenJDK: runtime/legal
+llama.cpp: licenses/llama.cpp.txt and engine/llama/LICENSE-LLVM-OpenMP
+RapidOCR and PaddleOCR models: licenses/PaddleOCR.txt and
+engine/python/ocr5/rapidocr-3.10.1.dist-info/licenses/MODEL_LICENSES.md
+
