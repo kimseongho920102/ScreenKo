@@ -113,7 +113,10 @@ public final class ScreenKo {
         gpu.setToolTipText(gpu.getText());
     }
     void sourceFont() {
-        String family = switch(language.getSelectedIndex()){
+        if(history.live()) sourceFont(language.getSelectedIndex());
+    }
+    void sourceFont(int index){
+        String family = switch(index){
             case 1 -> "Yu Gothic";
             case 2 -> "Microsoft YaHei";
             case 3 -> "Microsoft JhengHei";
@@ -169,6 +172,10 @@ public final class ScreenKo {
     final JSpinner size=new JSpinner(new SpinnerNumberModel(23,12,64,1));
     final JCheckBox compact=new JCheckBox("글자만 보기");
     final JCheckBox pass=new JCheckBox("클릭 통과");
+    final TranslationHistory history=new TranslationHistory();
+    String previewSource;
+    StringBuilder preview;
+    boolean areaChanged;
     final TextWindow output=new TextWindow(this,true,translated);
     final TextWindow source=new TextWindow(this,false,original);
     final CaptureFrame outline=new CaptureFrame(this);
@@ -383,15 +390,73 @@ public final class ScreenKo {
         }
         if(resume && region!=null) toggle();
     }
+    boolean pendingResult(){return preview!=null || areaChanged;}
+    void refreshHistory(){
+        output.refreshHistory();
+        source.refreshHistory();
+    }
+    void displayPair(String input,String result,int lang){
+        sourceFont(lang);
+        if(original.getText().equals(input) && translated.getText().equals(result)) return;
+        original.setText(input);
+        translated.setText(result);
+        original.setCaretPosition(0);
+        translated.setCaretPosition(0);
+    }
+    void showCurrent(){
+        var entry=history.current();
+        if(history.live() && preview!=null) displayPair(previewSource,preview.toString(),language.getSelectedIndex());
+        else if(history.live() && areaChanged) displayPair("","",language.getSelectedIndex());
+        else if(entry!=null) displayPair(entry.source(),entry.translation(),entry.language());
+        else if(history.live()) displayPair("","",language.getSelectedIndex());
+        refreshHistory();
+    }
+    void navigate(int step){
+        int target=history.position()+step;
+        if(step<0 && history.live() && pendingResult()) target=history.size();
+        if(step==0 || (step>0 && target>=history.size() && (!pendingResult() || target>history.size())))
+            history.follow();
+        else if(target>0 && target<=history.size()) history.select(target);
+        else return;
+        showCurrent();
+    }
+    void startPreview(String input,String prefix){
+        previewSource=input;
+        preview=new StringBuilder(prefix);
+        showCurrent();
+    }
+    void appendPreview(String partial){
+        if(preview==null) return;
+        preview.append(partial);
+        if(history.live()) translated.append(partial);
+    }
+    void discardPreview(){
+        if(preview==null) return;
+        preview=null;
+        previewSource=null;
+        showCurrent();
+    }
+    void finishReading(String input,String result){
+        preview=null;
+        previewSource=null;
+        if(!input.isBlank() && !result.isBlank()){
+            history.add(new TranslationHistory.Entry(input,result,language.getSelectedIndex()));
+            areaChanged=false;
+        }
+        if(history.live()) showCurrent();
+        else refreshHistory();
+    }
     void updateArea(){
-        original.setText("");
-        translated.setText("");
+        areaChanged=true;
+        if(history.live()) showCurrent();
+        else refreshHistory();
         area.setText(region.width+" × "+region.height+"     위치  "+region.x+", "+region.y);
         previous=null;
     }
     void beginEdit(){
         editing=true;
         epoch++;
+        discardPreview();
         timer.stop();
         if(busy) engine.close();
         state.setText("영역 조절 중");
@@ -477,6 +542,7 @@ public final class ScreenKo {
         running = false;
         timer.stop();
         epoch++;
+        discardPreview();
         idle.stop(); previous=null; engine.close(); outline.status("정지");
         language.setEnabled(true);
         quality.setEnabled(true);
@@ -594,14 +660,12 @@ public final class ScreenKo {
                     if(epoch!=id) return;
                     if(first){
                         outline.status("번역 중");
-                        original.setText(layout.source());
-                        original.setCaretPosition(0);
                         state.setText("번역 중 · 긴 글은 1분 이상 걸릴 수 있습니다");
                     }
-                    translated.setText(prefix);
+                    startPreview(layout.source(),prefix);
                 });
                 result=engine.translate(code,part,partial->SwingUtilities.invokeLater(()->{
-                    if(epoch==id) translated.append(partial);
+                    if(epoch==id) appendPreview(partial);
                 }));
                 translations.put(key,result);
                 if(translations.size()>32) translations.pollFirstEntry();
@@ -655,14 +719,9 @@ public final class ScreenKo {
                         idle.restart();
                     }
                     else if(!idle.isRunning()) release();
-                    if (!same && (!result.source().equals(original.getText()) || !result.translation().equals(translated.getText()))) {
-                        original.setText(result.source());
-                        translated.setText(result.translation());
-                        original.setCaretPosition(0);
-                        translated.setCaretPosition(0);
-                    }
+                    if(!same) finishReading(result.source(),result.translation());
                     String time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
-                    state.setText(time+"   ·   "+(original.getText().isBlank() ? "인식한 글자가 없습니다" :
+                    state.setText(time+"   ·   "+(result.layout()!=null && result.source().isBlank() ? "인식한 글자가 없습니다" :
                             same ? "화면 변화 없음" : String.format("번역 완료 · %.1f초", (System.nanoTime()-started)/1e9)));
                     schedule(started);
                 });
@@ -771,7 +830,7 @@ public final class ScreenKo {
                     child.destroyForcibly();
                     throw new IOException("Engine check timed out");
                 }
-                if(child.exitValue()==0) Files.writeString(HOME.resolve("engine/ready"),"1.1.3");
+                if(child.exitValue()==0) Files.writeString(HOME.resolve("engine/ready"),"1.1.4");
             } catch(Exception error){
                 try{ Files.writeString(log,error.toString()); }catch(IOException ignored){}
             }

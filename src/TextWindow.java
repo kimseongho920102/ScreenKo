@@ -11,7 +11,8 @@ final class TextWindow {
     final JCheckBox visible, pinned;
     final ScreenKo app;
     final boolean output;
-    final JLabel grip;
+    final JLabel grip, position, unread;
+    final JButton back, forward, latest;
     boolean passing;
 
     TextWindow(ScreenKo owner,boolean output,JTextArea text) {
@@ -59,7 +60,17 @@ final class TextWindow {
         footer.setBackground(bg);
         grip=ScreenKo.label(" // ",13,output?Color.LIGHT_GRAY:ScreenKo.MUTED);
         grip.setCursor(Cursor.getPredefinedCursor(Cursor.SE_RESIZE_CURSOR));
+        var controls=new JPanel(new FlowLayout(FlowLayout.LEFT,4,0));
+        controls.setOpaque(false);
+        position=ScreenKo.label("0 / 0",12,fg);
+        unread=ScreenKo.label("",12,output?new Color(95,226,201):ScreenKo.TEAL);
+        back=navigation("이전","LEFT",-1,fg);
+        forward=navigation("다음","RIGHT",1,fg);
+        latest=navigation("최신","END",0,fg);
+        for(var item:new Component[]{back,position,forward,latest,unread}) controls.add(item);
+        footer.add(controls,BorderLayout.WEST);
         footer.add(grip,BorderLayout.EAST);
+        refreshHistory();
         body.add(footer,BorderLayout.SOUTH);
         frame.setContentPane(body);
         var drag=new MouseAdapter() {
@@ -92,6 +103,28 @@ final class TextWindow {
             public void windowClosing(WindowEvent e){display(false);}
         });
     }
+    JButton navigation(String label,String key,int step,Color fg){
+        var button=small(label,fg);
+        button.addActionListener(e->app.navigate(step));
+        button.setToolTipText(label+" · Alt + "+key);
+        var root=frame.getRootPane();
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("alt "+key),key);
+        root.getActionMap().put(key,new AbstractAction(){
+            public void actionPerformed(ActionEvent e){ if(button.isEnabled()) app.navigate(step); }
+        });
+        return button;
+    }
+    void refreshHistory(){
+        var history=app.history;
+        int index=history.position();
+        boolean live=history.live();
+        back.setEnabled(index>1 || (live && index>0 && app.pendingResult()));
+        forward.setEnabled(!live);
+        latest.setEnabled(!live);
+        position.setText(!live && index==0 ? "목록 밖" : index+" / "+history.size());
+        unread.setText(live ? "실시간" : history.unread()>0 ? "새 번역 "+history.unread()+"개" : "이력 보기");
+        footer.setVisible(!output || !app.compact.isSelected() || !live);
+    }
     static JButton small(String label,Color fg) {
         var b=ScreenKo.button(label,ScreenKo.INK);
         b.setContentAreaFilled(false);
@@ -113,7 +146,7 @@ final class TextWindow {
         text.setFont(ScreenKo.font((int)app.size.getValue()));
         boolean compact=app.compact.isSelected();
         header.setVisible(!compact);
-        footer.setVisible(!compact);
+        refreshHistory();
         if (!frame.isShowing()) return;
         boolean pass=app.pass.isSelected();
         passing=WinClick.apply(frame,frame.getTitle(),pass,app.opacity.getValue()/100f) && pass;

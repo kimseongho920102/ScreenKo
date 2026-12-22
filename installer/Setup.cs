@@ -11,7 +11,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("ScreenKo 설치")]
-[assembly: AssemblyVersion("1.1.3.0")]
+[assembly: AssemblyVersion("1.1.4.0")]
 
 public class Package {
     public const string Light="https://huggingface.co/mydubber-org/m2m100-418M-ct2-int8/resolve/71ff251591f41fa743595db5577a144460d77296/model.bin";
@@ -227,7 +227,7 @@ public class Package {
         if(new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace<required) throw new IOException("설치 드라이브에 약 5GB의 여유 공간이 필요합니다.");
         logPath=Target(LogName);
         reusedModels=0;
-        Log("ScreenKo 1.1.3 설치 시작");
+        Log("ScreenKo 1.1.4 설치 시작");
         using(var data=Resource("payload"))
         using(var zip=new ZipArchive(data,ZipArchiveMode.Read)){
             using(var list=new StreamWriter(manifest,false)){
@@ -273,7 +273,7 @@ public class Package {
         }
         using(var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ScreenKo")){
             key.SetValue("DisplayName","ScreenKo");
-            key.SetValue("DisplayVersion","1.1.3");
+            key.SetValue("DisplayVersion","1.1.4");
             key.SetValue("DisplayIcon",exe);
             key.SetValue("InstallLocation",root);
             key.SetValue("UninstallString",Q(Path.Combine(root,"Uninstall.exe")));
