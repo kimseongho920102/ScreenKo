@@ -1,6 +1,12 @@
 # ScreenKo
 
-Windows 10/11 x64 배포용 파일은 `dist\ScreenKo-Setup.exe` 하나입니다. 설치하려면 인터넷 연결과 약 5GB의 여유 공간이 필요합니다. Windows 기본 curl.exe와 .NET Framework를 사용하며 Java, Python, pip를 별도로 설치할 필요가 없습니다.
+화면에서 선택한 영역의 영어·일본어·중국어를 인식해 한국어로 번역하는 Windows 앱입니다. 설치 후에는 내 PC에서 오프라인으로 작동합니다.
+
+**[Windows 설치 파일 다운로드 (ScreenKo-Setup.exe)](https://github.com/kimseongho920102/ScreenKo/releases/latest/download/ScreenKo-Setup.exe)** · [버전별 변경 사항과 다운로드](https://github.com/kimseongho920102/ScreenKo/releases)
+
+## 설치 방법
+
+Windows 10/11 x64에서 위 설치 파일 하나를 실행하세요. 최초 설치에는 인터넷 연결과 약 5GB의 여유 공간이 필요합니다. Windows 기본 curl.exe와 .NET Framework를 사용하며 Java, Python, pip를 별도로 설치할 필요가 없습니다.
 
 1. 설치 파일을 열고 모델 약관을 확인한 뒤 동의하고 설치를 누릅니다. 실행 환경과 번역 모델 두 개를 공급자 서버에서 직접 받습니다(총 약 3.3GB). 필요하면 Microsoft Visual C++ 설치 창이 열리며 관리자 승인이 필요할 수 있습니다. 설치가 중단되면 같은 파일을 다시 실행하세요.
 2. 설치 검사가 끝나면 ScreenKo 실행을 누릅니다. 이후에는 시작 메뉴나 바탕화면의 ScreenKo로 실행합니다. 설치 폴더는 %LOCALAPPDATA%\Programs\ScreenKo입니다. ScreenKo.exe는 설치 폴더의 다른 파일과 함께 작동합니다.
