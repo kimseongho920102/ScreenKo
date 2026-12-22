@@ -11,7 +11,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("ScreenKo 설치")]
-[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyVersion("1.1.3.0")]
 
 public class Package {
     public const string Light="https://huggingface.co/mydubber-org/m2m100-418M-ct2-int8/resolve/71ff251591f41fa743595db5577a144460d77296/model.bin";
@@ -33,38 +33,92 @@ public class Package {
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","")==expected;
     }
     static string Q(string text){return "\""+text+"\"";}
-    void Download(string rel,string url,string label,long bytes,string hash,int start,int weight){
+    const string LogName="ScreenKo-setup.log";
+    string logPath;
+    int reusedModels;
+    public void Log(string message){
+        if(logPath==null)return;
+        try {
+            File.AppendAllText(logPath,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"  "+message+Environment.NewLine);
+        } catch(IOException){} catch(UnauthorizedAccessException){}
+    }
+    public static string Size(long bytes){
+        if(bytes<1000)return bytes+" B";
+        if(bytes<1000000)return (bytes/1000.0).ToString("0.#")+" KB";
+        if(bytes<1000000000)return (bytes/1000000.0).ToString("0.##")+" MB";
+        return (bytes/1000000000.0).ToString("0.###")+" GB";
+    }
+    void Stage(int percent,string message){
+        Log(message);
+        report(percent,message);
+    }
+    public string ReuseNote {
+        get {return reusedModels==0 ? "" : "기존 번역 모델 "+reusedModels+"개 재사용 · ";}
+    }
+    bool Download(string rel,string url,string label,long bytes,string hash,int start,int weight){
         string file=Target(rel), part=Target(rel+".part");
-        report(start,label+" 파일 확인 중");
-        if(Valid(file,bytes,hash)) return;
+        Stage(start,label+" 확인 중 · "+Size(bytes));
+        if(Valid(file,bytes,hash)){
+            Stage(start+weight,label+" 기존 파일 검증 완료 · 재사용");
+            return true;
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(file));
-        for(int attempt=0;attempt<2;attempt++){
+        string reason="";
+        for(int attempt=1;attempt<=2;attempt++){
             cancel.ThrowIfCancellationRequested();
             if(File.Exists(part) && new FileInfo(part).Length>=bytes && !Valid(part,bytes,hash)) File.Delete(part);
-            if(!File.Exists(part) || new FileInfo(part).Length<bytes){
+            long previous=File.Exists(part)?new FileInfo(part).Length:0;
+            if(previous<bytes){
+                string prefix=label+(attempt==2?" 자동 재시도 (2/2)":" 다운로드");
+                Stage(start,prefix+" · "+new Uri(url).Host+" · "+Size(previous)+" / "+Size(bytes));
                 var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"curl.exe"),
                     "--disable --proto =https --proto-redir =https -fsSL --connect-timeout 25 --speed-limit 1024 --speed-time 90 "+
-                    "-C - -o "+Q(part)+" "+Q(url)){CreateNoWindow=true,UseShellExecute=false};
+                    (previous>0?"-C - ":"")+"-o "+Q(part)+" "+Q(url)){CreateNoWindow=true,UseShellExecute=false};
+                var clock=Stopwatch.StartNew();
+                long lastChange=0, sample=0, lastWait=0;
                 using(var child=Process.Start(info)){
                     while(!child.WaitForExit(350)){
-                        if(cancel.IsCancellationRequested){child.Kill();child.WaitForExit();cancel.ThrowIfCancellationRequested();}
-                        long n=File.Exists(part) ? new FileInfo(part).Length : 0;
-                        report(start+(int)(weight*n/bytes),label+" 다운로드 중   "+n/1000000+" / "+bytes/1000000+" MB");
+                        long now=clock.ElapsedMilliseconds;
+                        long n=File.Exists(part)?new FileInfo(part).Length:0;
+                        if(n!=previous)lastChange=now;
+                        long idle=(now-lastChange)/1000;
+                        if(cancel.IsCancellationRequested || idle>=30){
+                            try{child.Kill();}catch(InvalidOperationException){}
+                            child.WaitForExit();
+                            cancel.ThrowIfCancellationRequested();
+                            break;
+                        }
+                        string detail=Size(n)+" / "+Size(bytes)+" · ";
+                        if(idle>=3){
+                            detail+="응답 대기 "+idle+"초 (최대 30초)";
+                            if(idle-lastWait>=5){Log(prefix+" "+detail);lastWait=idle;}
+                        }else{
+                            detail+=Size(Math.Max(0,n-previous)*1000/Math.Max(1,now-sample))+"/s";
+                            lastWait=0;
+                        }
+                        report(start+(int)(weight*Math.Min(n,bytes)/bytes),prefix+"\n"+detail);
+                        previous=n;
+                        sample=now;
                     }
-                    if(child.ExitCode==33 && attempt==0){File.Delete(part);continue;}
+                    cancel.ThrowIfCancellationRequested();
                     if(child.ExitCode!=0){
-                        if(attempt==0) continue;
-                        throw new IOException(label+" 다운로드 실패 ("+child.ExitCode+"). 인터넷 연결과 디스크 공간을 확인한 뒤 다시 시도하세요.");
+                        reason=clock.ElapsedMilliseconds-lastChange>=30000?"30초 동안 전송 없음":"curl 오류 "+child.ExitCode;
+                        if(child.ExitCode==33 && File.Exists(part)) File.Delete(part);
+                        Log(label+" "+reason+" · "+Size(previous));
+                        if(attempt==1)continue;
+                        throw new IOException(label+" 다운로드 실패 ("+reason+"). 인터넷 연결과 디스크 공간을 확인한 뒤 다시 시도하세요.");
                     }
                 }
             }
-            report(start+weight,label+" 무결성 확인 중");
+            Stage(start+weight,label+" 무결성 확인 중 · "+Size(bytes));
             if(Valid(part,bytes,hash)){
                 if(File.Exists(file)) File.Replace(part,file,null);
                 else File.Move(part,file);
-                return;
+                Log(label+" SHA-256 확인 완료");
+                return false;
             }
             File.Delete(part);
+            Log(label+" 무결성 검증 실패");
         }
         throw new IOException(label+" 파일 검증 실패. 설치 파일을 다시 실행하세요.");
     }
@@ -111,26 +165,32 @@ public class Package {
         foreach(string line in lines){
             string[] fields=line.Split('|');
             string kind=fields[0],url=fields[3],name=Path.GetFileName(new Uri(url).AbsolutePath);
-            int progress=1+19*i++/lines.Length;
+            int progress=1+19*i/lines.Length;
+            int next=1+19*(++i)/lines.Length;
+            string label="["+i+"/"+lines.Length+"] "+name.Split('-')[0];
             if(kind=="vc" && File.Exists(Path.Combine(Environment.SystemDirectory,"vcomp140.dll")) &&
                File.Exists(Path.Combine(Environment.SystemDirectory,"msvcp140.dll")) &&
-               File.Exists(Path.Combine(Environment.SystemDirectory,"vcruntime140_1.dll")))continue;
+               File.Exists(Path.Combine(Environment.SystemDirectory,"vcruntime140_1.dll"))){
+                Stage(next,label+" 기존 Visual C++ 사용");
+                continue;
+            }
             string rel=(kind=="model"?"engine/model/":"downloads/")+name;
             string path=Target(rel);
             Target(rel+".part");
             manifest.WriteLine(rel);
             manifest.WriteLine(rel+".part");
             manifest.Flush();
-            Download(rel,url,name.Split('-')[0],long.Parse(fields[2]),fields[1],progress,1);
+            Download(rel,url,label,long.Parse(fields[2]),fields[1],progress,next-progress);
             if(kind=="model")continue;
             if(kind=="vc"){
-                report(progress,"Microsoft Visual C++ 설치 창에서 설치를 완료하세요.");
+                Stage(next,"Microsoft Visual C++ 설치 창에서 설치를 완료하세요.");
                 using(var proc=Process.Start(new ProcessStartInfo(path,"/install /norestart"){UseShellExecute=true})){
                     proc.WaitForExit();
                     if(proc.ExitCode!=0 && proc.ExitCode!=3010 && proc.ExitCode!=1638)
                         throw new IOException("Visual C++ 설치 실패 ("+proc.ExitCode+")");
                 }
             }else{
+                Stage(next,label+" 압축 해제 중");
                 using(var stream=File.OpenRead(path))
                 using(var zip=new ZipArchive(stream,ZipArchiveMode.Read))Extract(zip,kind,manifest);
             }
@@ -150,7 +210,7 @@ public class Package {
                 }
             }
             foreach(string entry in Directory.GetFileSystemEntries(root))
-                if(entry!=manifest && Path.GetFileName(entry)!="screenko.properties") throw new IOException("기존 폴더에 다른 파일이 있습니다. "+root);
+                if(entry!=manifest && Path.GetFileName(entry)!=LogName && Path.GetFileName(entry)!="screenko.properties") throw new IOException("기존 폴더에 다른 파일이 있습니다. "+root);
         }else if(!File.Exists(manifest)){
             throw new IOException("설치 목록이 없습니다. 설치 폴더를 확인하세요. "+root);
         }
@@ -165,10 +225,14 @@ public class Package {
         if(!File.Exists(Path.Combine(root,light))) required+=LightBytes;
         if(!File.Exists(Path.Combine(root,gemma))) required+=GemmaBytes;
         if(new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace<required) throw new IOException("설치 드라이브에 약 5GB의 여유 공간이 필요합니다.");
+        logPath=Target(LogName);
+        reusedModels=0;
+        Log("ScreenKo 1.1.3 설치 시작");
         using(var data=Resource("payload"))
         using(var zip=new ZipArchive(data,ZipArchiveMode.Read)){
             using(var list=new StreamWriter(manifest,false)){
                 list.WriteLine("licenses/downloads.lock");
+                list.WriteLine(LogName);
                 list.WriteLine(light);
                 list.WriteLine(gemma);
                 list.WriteLine(light+".part");
@@ -181,10 +245,10 @@ public class Package {
                 list.Flush();
                 Dependencies(list);
             }
-            Download(light,Light,"경량 번역 모델",LightBytes,"590E9C7E229E84DE8AFFE7B15487660A286D3D76E44A4CA10E33099B198D9A76",20,13);
-            Download(gemma,Gemma,"고품질 번역 모델",GemmaBytes,"81200D03E843D2EC1ECE6EEAFE7D13CB6E5211E1FCD336ADE55790B683A08330",33,62);
+            if(Download(light,Light,"경량 번역 모델",LightBytes,"590E9C7E229E84DE8AFFE7B15487660A286D3D76E44A4CA10E33099B198D9A76",20,13)) reusedModels++;
+            if(Download(gemma,Gemma,"고품질 번역 모델",GemmaBytes,"81200D03E843D2EC1ECE6EEAFE7D13CB6E5211E1FCD336ADE55790B683A08330",33,62)) reusedModels++;
         }
-        report(96,"오프라인 OCR 및 번역 엔진 확인 중");
+        Stage(96,ReuseNote+"오프라인 OCR 및 번역 엔진 확인 중");
         var test=new ProcessStartInfo(app,"--check-install"){
             WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true};
         test.EnvironmentVariables["PATH"]=Environment.SystemDirectory;
@@ -195,6 +259,7 @@ public class Package {
         }
         foreach(string line in File.ReadAllLines(manifest))
             if(line.StartsWith("downloads/",StringComparison.Ordinal))File.Delete(Target(line));
+        Log("오프라인 엔진 검사 완료");
     }
     public void Register(bool desktop){
         var exe=Path.Combine(root,"ScreenKo.exe");
@@ -208,7 +273,7 @@ public class Package {
         }
         using(var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ScreenKo")){
             key.SetValue("DisplayName","ScreenKo");
-            key.SetValue("DisplayVersion","1.1.2");
+            key.SetValue("DisplayVersion","1.1.3");
             key.SetValue("DisplayIcon",exe);
             key.SetValue("InstallLocation",root);
             key.SetValue("UninstallString",Q(Path.Combine(root,"Uninstall.exe")));
@@ -265,17 +330,23 @@ sealed class Setup : Form {
         }
         if(pending!=null){pending.Cancel();return;}
         pending=new CancellationTokenSource();
+        progress.Value=0;
         desktop.Enabled=false;
         install.Text="중지";
-        var package=new Package(root,(n,text)=>BeginInvoke((Action)(()=>{progress.Value=n;status.Text=text;})),pending.Token);
+        var package=new Package(root,(n,text)=>BeginInvoke((Action)(()=>{progress.Value=Math.Max(progress.Value,n);status.Text=text;})),pending.Token);
         try{
             await Task.Run((Action)package.InstallFiles);
             package.Register(desktop.Checked);
             complete=true;progress.Value=100;
-            status.Text="설치가 완료되었습니다. 시작 메뉴에서도 실행할 수 있습니다.";
+            status.Text=package.ReuseNote+"설치가 완료되었습니다.";
+            package.Log(status.Text);
             install.Text="ScreenKo 실행";
-        }catch(OperationCanceledException){status.Text="설치가 중지되었습니다. 다시 시도하면 이어받습니다.";}
-        catch(Exception err){status.Text="설치 실패 · "+err.Message;MessageBox.Show(this,err.Message,"ScreenKo 설치",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+        }catch(OperationCanceledException){package.Log("사용자 중지");status.Text="설치가 중지되었습니다. 다시 시도하면 이어받습니다.";}
+        catch(Exception err){
+            package.Log("오류 "+err.Message);
+            status.Text="설치 실패 · "+err.Message;
+            string log=Path.Combine(root,"ScreenKo-setup.log");
+            MessageBox.Show(this,err.Message+(File.Exists(log)?"\n\n설치 기록\n"+log:""),"ScreenKo 설치",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
         finally{pending.Dispose();pending=null;if(!complete){install.Text="다시 시도";desktop.Enabled=true;}}
     }
     [STAThread] static void Main(){

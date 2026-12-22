@@ -771,7 +771,7 @@ public final class ScreenKo {
                     child.destroyForcibly();
                     throw new IOException("Engine check timed out");
                 }
-                if(child.exitValue()==0) Files.writeString(HOME.resolve("engine/ready"),"1.1.2");
+                if(child.exitValue()==0) Files.writeString(HOME.resolve("engine/ready"),"1.1.3");
             } catch(Exception error){
                 try{ Files.writeString(log,error.toString()); }catch(IOException ignored){}
             }
