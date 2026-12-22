@@ -4,9 +4,22 @@
 
 **[Windows 설치 파일 다운로드 (ScreenKo-Setup.exe)](https://github.com/kimseongho920102/ScreenKo/releases/latest/download/ScreenKo-Setup.exe)** · [버전별 변경 사항과 다운로드](https://github.com/kimseongho920102/ScreenKo/releases)
 
+## 지원 Windows 버전과 권장 사양
+
+| 항목 | 권장 사양 및 설치 조건 |
+| --- | --- |
+| 운영체제 | Windows 11 x64 또는 Windows 10 22H2 x64 |
+| CPU | SSE 4.1을 지원하는 Intel 또는 AMD 64비트 프로세서 |
+| 메모리 | 8GB 이상 권장, 보통·최고 등급은 16GB 이상 권장 |
+| 저장 공간 | 설치 드라이브에 여유 공간 5GB 이상 |
+| GPU | 선택 사항. CPU만으로도 실행할 수 있으며, 보통·최고 등급에서는 Vulkan 지원 GPU로 번역을 가속할 수 있습니다. |
+| 인터넷 | 최초 설치 시 약 3.3GB 다운로드. 설치 후에는 오프라인 사용 가능 |
+
+Windows 11 x64에서 설치와 실행을 확인했습니다. Windows 10 22H2 x64는 호환이 예상되며 실기기 테스트는 아직 진행하지 않았습니다. Windows 32비트는 지원하지 않으며 ARM 기반 Windows에서는 동작을 확인하지 않았습니다.
+
 ## 설치 방법
 
-Windows 10/11 x64에서 위 설치 파일 하나를 실행하세요. 최초 설치에는 인터넷 연결과 약 5GB의 여유 공간이 필요합니다. Windows 기본 curl.exe와 .NET Framework를 사용하며 Java, Python, pip를 별도로 설치할 필요가 없습니다.
+위의 설치 파일 하나를 실행하세요. 설치 프로그램은 Windows에 포함된 curl.exe와 .NET Framework를 사용합니다. Java, Python, pip를 별도로 설치할 필요가 없습니다.
 
 1. 설치 파일을 열고 모델 약관을 확인한 뒤 동의하고 설치를 누릅니다. 실행 환경과 번역 모델 두 개를 공급자 서버에서 직접 받습니다(총 약 3.3GB). 필요하면 Microsoft Visual C++ 설치 창이 열리며 관리자 승인이 필요할 수 있습니다. 설치가 중단되면 같은 파일을 다시 실행하세요.
 2. 설치 검사가 끝나면 ScreenKo 실행을 누릅니다. 이후에는 시작 메뉴나 바탕화면의 ScreenKo로 실행합니다. 설치 폴더는 %LOCALAPPDATA%\Programs\ScreenKo입니다. ScreenKo.exe는 설치 폴더의 다른 파일과 함께 작동합니다.
