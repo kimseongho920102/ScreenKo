@@ -205,14 +205,19 @@ class Translator:
             time.sleep(.15)
         raise RuntimeError("TranslateGemma 시작 실패")
 
-    def generate(self, text, lang):
+    def generate(self, text, lang, reference=""):
         src = languages[lang]
         name = src.split()[0]
+        context = ""
+        if reference:
+            safe = reference.replace("<start_of_turn>", "").replace("<end_of_turn>", "")
+            context = ("Use the previous dialogue only for context, tone and names. Translate ONLY the current line. "
+                       "Do not repeat the context.\nPrevious dialogue:\n" + safe + "\nCurrent line: ")
         prompt = (f"<start_of_turn>user\nYou are a professional {src} to Korean (ko) translator. "
                   f"Your goal is to accurately convey the meaning and nuances of the original {name} "
                   "text while adhering to Korean grammar, vocabulary, and cultural sensitivities.\n"
                   "Produce only the Korean translation, without any additional explanations or commentary. "
-                  f"Please translate the following {name} text into Korean:\n\n\n"
+                  f"{context}Please translate the following {name} text into Korean:\n\n\n"
                   + text.replace("<start_of_turn>", "").replace("<end_of_turn>", "")
                   + "<end_of_turn>\n<start_of_turn>model\n")
         for attempt in range(2):
@@ -266,16 +271,16 @@ def translate_light(text, lang):
 
 
 @lru_cache(maxsize=32)
-def translate(text, lang):
+def translate(text, lang, reference=""):
     if not text.strip():
         return ""
     if profile == "low":
         return translate_light(text, lang)
     if len(text) <= 900:
-        return translator.generate(text, lang)
+        return translator.generate(text, lang, reference)
     split = max(text.rfind(p, 400, 900) for p in ("\n", "。", ". ", "？", "！"))
     split = split + 1 if split >= 0 else 900
-    return translate(text[:split], lang) + "\n" + translate(text[split:], lang)
+    return translate(text[:split], lang, reference) + "\n" + translate(text[split:], lang, reference)
 
 
 def encode(value):
@@ -319,6 +324,12 @@ if __name__ == "__main__":
         for request in sys.stdin.buffer:
             try:
                 parts = request.split()
+                if parts[0] == b"CTX":
+                    _, code, context, data = parts
+                    source = base64.b64decode(data).decode()
+                    result = translate(source, code.decode(), base64.b64decode(context).decode())
+                    print("OK", encode(source), encode(result), flush=True)
+                    continue
                 action, code, data = (b"FULL", *parts) if len(parts) == 2 else parts
                 lang = code.decode()
                 if action == b"TR":

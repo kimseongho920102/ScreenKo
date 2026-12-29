@@ -111,6 +111,33 @@ public final class ScreenKo {
         };
         gpu.setText(device.name()+"   /   "+LEVELS[level]+" · "+detail);
         gpu.setToolTipText(gpu.getText());
+        updateStrategy();
+    }
+    TranslationContext.Mode selectedStrategy(){
+        return device==null || selectedLevel()==1 ? TranslationContext.Mode.BASIC :
+                (TranslationContext.Mode)strategy.getSelectedItem();
+    }
+    void updateStrategy(){
+        boolean available=device!=null && selectedLevel()!=1;
+        strategy.setEnabled(available && !busy && !editing);
+        resetContext.setEnabled(available && !busy);
+        strategyHint.setText(device==null ? "성능 확인 중…" : available ? selectedStrategy().hint :
+                "최저 성능은 기본 번역만 지원합니다. 보통 이상에서 변경할 수 있습니다.");
+    }
+    void clearContext(){
+        retryLayout=null;
+        context.clear();
+        previousLayout=null;
+        previous=null;
+    }
+    void strategyChanged(){
+        updateStrategy();
+        save();
+        if(strategy.isEnabled() && retryLayout!=null && !editing && !picking
+                && Files.isRegularFile(HOME.resolve("engine/ready"))){
+            timer.stop();
+            submit(retryLayout);
+        }
     }
     void sourceFont() {
         if(history.live()) sourceFont(language.getSelectedIndex());
@@ -173,6 +200,10 @@ public final class ScreenKo {
     final JCheckBox compact=new JCheckBox("글자만 보기");
     final JCheckBox pass=new JCheckBox("클릭 통과");
     final TranslationHistory history=new TranslationHistory();
+    final TranslationContext context=new TranslationContext();
+    final JComboBox<TranslationContext.Mode> strategy=new JComboBox<>(TranslationContext.Mode.values());
+    final JButton resetContext=button("문맥 초기화",MUTED);
+    final JLabel strategyHint=label(TranslationContext.Mode.DIALOGUE.hint,12,MUTED);
     String previewSource;
     StringBuilder preview;
     boolean areaChanged;
@@ -188,6 +219,7 @@ public final class ScreenKo {
 
     JPanel card(Component title,Component... rows) {
         JPanel panel=box(Color.WHITE);
+        panel.setBorder(new EmptyBorder(9,18,9,18));
         panel.add(title,BorderLayout.NORTH);
         JPanel body=new JPanel(new GridLayout(0,1,0,6));
         body.setOpaque(false);
@@ -220,8 +252,10 @@ public final class ScreenKo {
         resources.setSelectedItem(Resource.ECO);
         resources.setToolTipText("선택한 모델 유지 · 절약은 연산량을 나눠 처리하고, 메모리 우선은 CPU만 사용해 더 느릴 수 있습니다.");
         header.add(resources,BorderLayout.EAST);
+        resetContext.setBorder(new EmptyBorder(4,12,4,12));
         stack.add(card(header,row(label("원문",13,MUTED),language,label("주기",13,MUTED),seconds,
-                label("초",13,MUTED),label("성능",13,MUTED),quality),row(gpu)));
+                label("초",13,MUTED),label("성능",13,MUTED),quality),row(gpu),
+                row(label("번역 방식",13,MUTED),strategy,resetContext),row(strategyHint)));
         stack.add(Box.createVerticalStrut(9));
         opacity.setPreferredSize(new Dimension(115,26));
         JLabel alpha=label("95%",13,MUTED);
@@ -241,6 +275,7 @@ public final class ScreenKo {
         root.add(bottom,BorderLayout.SOUTH);
         frame.setContentPane(root);
         frame.pack();
+        updateStrategy();
         frame.setMinimumSize(new Dimension(Math.max(555,frame.getWidth()),frame.getHeight()));
         frame.setSize(frame.getMinimumSize());
         frame.setLocationRelativeTo(null);
@@ -259,6 +294,12 @@ public final class ScreenKo {
             if(tray!=null && tray.installed()) tray.icon.setToolTip("ScreenKo · "+state.getText());
         });
         quality.addActionListener(e->showProfile());
+        language.addActionListener(e->clearContext());
+        strategy.addActionListener(e->strategyChanged());
+        resetContext.addActionListener(e->{
+            context.clear();
+            state.setText("문맥 초기화 완료 · 이전 번역 이력은 유지됩니다.");
+        });
         mode.addActionListener(e->{outline.refresh();syncTray();});
         compact.addActionListener(e->output.apply());
         pass.addActionListener(e->{output.apply();syncTray();});
@@ -317,6 +358,7 @@ public final class ScreenKo {
             language.setSelectedIndex(Integer.parseInt(prefs.getProperty("lang","0")));
             quality.setSelectedIndex(Integer.parseInt(prefs.getProperty("quality","0")));
             resources.setSelectedItem(Resource.valueOf(prefs.getProperty("resource","ECO")));
+            strategy.setSelectedItem(TranslationContext.Mode.valueOf(prefs.getProperty("strategy","BASIC")));
             mode.setSelectedIndex(Integer.parseInt(prefs.getProperty("mode","0")));
             seconds.setValue(Math.clamp(Integer.parseInt(prefs.getProperty("seconds","5")),1,60));
             size.setValue(Math.clamp(Integer.parseInt(prefs.getProperty("size","23")),12,64));
@@ -344,6 +386,7 @@ public final class ScreenKo {
         prefs.setProperty("lang",""+language.getSelectedIndex());
         prefs.setProperty("quality",""+quality.getSelectedIndex());
         prefs.setProperty("resource",resource().name());
+        prefs.setProperty("strategy",((TranslationContext.Mode)strategy.getSelectedItem()).name());
         prefs.setProperty("mode",""+mode.getSelectedIndex());
         prefs.setProperty("seconds",""+seconds.getValue());
         prefs.setProperty("size",""+size.getValue());
@@ -440,6 +483,7 @@ public final class ScreenKo {
         preview=null;
         previewSource=null;
         if(!input.isBlank() && !result.isBlank()){
+            context.accept(input,result,millis());
             history.add(new TranslationHistory.Entry(input,result,language.getSelectedIndex()));
             areaChanged=false;
         }
@@ -447,14 +491,15 @@ public final class ScreenKo {
         else refreshHistory();
     }
     void updateArea(){
+        clearContext();
         areaChanged=true;
         if(history.live()) showCurrent();
         else refreshHistory();
         area.setText(region.width+" × "+region.height+"     위치  "+region.x+", "+region.y);
-        previous=null;
     }
     void beginEdit(){
         editing=true;
+        updateStrategy();
         epoch++;
         discardPreview();
         timer.stop();
@@ -463,6 +508,7 @@ public final class ScreenKo {
     }
     void endEdit(Rectangle selection){
         editing=false;
+        updateStrategy();
         if(!selection.equals(region)){
             region=new Rectangle(selection);
             updateArea();
@@ -557,9 +603,13 @@ public final class ScreenKo {
     record Reading(BufferedImage image, OcrLayout layout, String translation) {
         String source(){return layout==null ? null : layout.source();}
     }
-    OcrLayout previousLayout;
+    OcrLayout previousLayout, retryLayout;
     long lastRead;
-    record TranslationKey(String profile,String language,String source) {}
+    record TranslationKey(String profile,String language,String source,TranslationContext.Mode mode,String reference) {
+        TranslationKey(String profile,String language,String source){
+            this(profile,language,source,TranslationContext.Mode.BASIC,"");
+        }
+    }
     // Only the single capture worker accesses this cache. No screenshots or disk storage.
     final LinkedHashMap<TranslationKey,String> translations=new LinkedHashMap<>(32,.75f,true);
 
@@ -578,6 +628,10 @@ public final class ScreenKo {
     static long millis(){return TimeUnit.NANOSECONDS.toMillis(System.nanoTime());}
 
     Reading readStable(int id,Rectangle rect,BufferedImage last,String code,String profile,Resource policy) throws Exception {
+        return readStable(id,rect,last,code,profile,policy,TranslationContext.BASIC);
+    }
+    Reading readStable(int id,Rectangle rect,BufferedImage last,String code,String profile,Resource policy,
+                       TranslationContext.Snapshot snapshot) throws Exception {
         BufferedImage first=sample(id,rect);
         if(identical(last,first)) return new Reading(last,null,null);
         long start=millis();
@@ -626,7 +680,7 @@ public final class ScreenKo {
         if(epoch!=id) throw new CancellationException();
         String source=layout.source();
         if(source.isBlank()) return new Reading(image,layout,"");
-        String output=translateParts(id,layout,code,profile);
+        String output=translateParts(id,layout,code,profile,snapshot);
         return new Reading(image,layout,output);
     }
 
@@ -636,6 +690,7 @@ public final class ScreenKo {
         TranslationKey match=null;
         for(var old:translations.reversed().keySet()){
             if(old.profile().equals(key.profile()) && old.language().equals(key.language())
+                    && old.mode()==key.mode() && old.reference().equals(key.reference())
                     && OcrText.equivalent(old.source(),key.source())){
                 match=old;
                 break;
@@ -645,12 +700,16 @@ public final class ScreenKo {
     }
 
     String translateParts(int id,OcrLayout layout,String code,String profile) throws IOException {
+        return translateParts(id,layout,code,profile,TranslationContext.BASIC);
+    }
+    String translateParts(int id,OcrLayout layout,String code,String profile,TranslationContext.Snapshot snapshot) throws IOException {
+        String reference=snapshot.reference(layout.source());
         var output=new StringBuilder();
         boolean started=false;
         for(String part:layout.paragraphs()){
             if(epoch!=id) throw new CancellationException();
             if(!output.isEmpty()) output.append('\n');
-            var key=new TranslationKey(profile,code,part);
+            var key=new TranslationKey(profile,code,part,snapshot.mode(),reference);
             String result=cachedText(key);
             if(result==null){
                 boolean first=!started;
@@ -664,7 +723,7 @@ public final class ScreenKo {
                     }
                     startPreview(layout.source(),prefix);
                 });
-                result=engine.translate(code,part,partial->SwingUtilities.invokeLater(()->{
+                result=engine.translate(code,part,reference,partial->SwingUtilities.invokeLater(()->{
                     if(epoch==id) appendPreview(partial);
                 }));
                 translations.put(key,result);
@@ -689,19 +748,50 @@ public final class ScreenKo {
             schedule(started);
             return;
         }
+        submit(null);
+    }
+    void finishWork(){
+        busy=false;
+        pick.setEnabled(true);
+        updateStrategy();
+        if(!running){
+            language.setEnabled(true);
+            quality.setEnabled(true);
+            resources.setEnabled(true);
+            start.setEnabled(true);
+        }
+        syncTray();
+    }
+    void submit(OcrLayout retry){
+        long started=System.nanoTime();
         int id = epoch;
         String profile = PROFILES[selectedLevel()];
         Resource policy=resource();
-        Rectangle rect = new Rectangle(region);
+        Rectangle rect = retry==null ? new Rectangle(region) : null;
         String code = CODES[language.getSelectedIndex()];
         BufferedImage last = previous;
+        var snapshot=context.snapshot(selectedStrategy(),millis());
         busy = true;
-        outline.status("REC");
+        updateStrategy();
+        if(retry!=null){
+            language.setEnabled(false);
+            quality.setEnabled(false);
+            resources.setEnabled(false);
+            start.setEnabled(running);
+            pick.setEnabled(false);
+            syncTray();
+            state.setText("현재 원문 다시 번역 중…");
+        } else outline.status("REC");
         worker.execute(() -> {
             try {
-                Reading result=readStable(id,rect,last,code,profile,policy);
+                Reading result;
+                if(retry==null) result=readStable(id,rect,last,code,profile,policy,snapshot);
+                else {
+                    engine.setProfile(profile,policy);
+                    result=new Reading(last,retry,translateParts(id,retry,code,profile,snapshot));
+                }
                 SwingUtilities.invokeLater(() -> {
-                    busy = false;
+                    finishWork();
                     if (epoch != id) { engine.close(); if (running) capture(); return; }
                     if(result==null){
                         outline.status("WAIT");
@@ -712,9 +802,10 @@ public final class ScreenKo {
                     }
                     previous = result.image();
                     boolean same=result.source()==null;
-                    outline.status(same ? "REC" : "완료");
+                    outline.status(!running ? "정지" : same ? "REC" : "완료");
                     if(!same) {
                         previousLayout=result.layout();
+                        if(!result.source().isBlank()) retryLayout=result.layout();
                         lastRead=millis();
                         idle.restart();
                     }
@@ -728,7 +819,7 @@ public final class ScreenKo {
             } catch (Exception ex) {
                 if(!(ex instanceof CancellationException)) engine.close();
                 SwingUtilities.invokeLater(() -> {
-                    busy = false;
+                    finishWork();
                     if (epoch != id) { engine.close(); if (running) capture(); return; }
                     if(ex instanceof CancellationException){
                         if(!idle.isRunning()) release();
@@ -763,9 +854,11 @@ public final class ScreenKo {
             ocrRequests++;
             return OcrLayout.parse(run("LAYOUT "+code,png(image)));
         }
-        String translate(String code,String text,java.util.function.Consumer<String> token) throws IOException {
+        String translate(String code,String text,String reference,java.util.function.Consumer<String> token) throws IOException {
             translationRequests++;
-            return run("TR "+code,text.getBytes(UTF_8),(unused,partial)->token.accept(partial))[1];
+            String request="TR "+code;
+            if(!reference.isEmpty()) request="CTX "+code+" "+Base64.getEncoder().encodeToString(reference.getBytes(UTF_8));
+            return run(request,text.getBytes(UTF_8),(unused,partial)->token.accept(partial))[1];
         }
         String[] run(String code,byte[] png) throws IOException {
             return run(code, png, (source, partial) -> {});
@@ -830,7 +923,7 @@ public final class ScreenKo {
                     child.destroyForcibly();
                     throw new IOException("Engine check timed out");
                 }
-                if(child.exitValue()==0) Files.writeString(HOME.resolve("engine/ready"),"1.1.4");
+                if(child.exitValue()==0) Files.writeString(HOME.resolve("engine/ready"),"1.2.0");
             } catch(Exception error){
                 try{ Files.writeString(log,error.toString()); }catch(IOException ignored){}
             }
