@@ -157,6 +157,17 @@ public class Package {
             using(var dest=File.Create(path))src.CopyTo(dest);
         }
     }
+    // Both CTranslate2 and llama-server crash with the 14.32 C++ library.
+    internal static bool RuntimeReady(string directory){
+        foreach(string name in new[]{"msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll","vcomp140.dll"}){
+            string path=Path.Combine(directory,name);
+            if(!File.Exists(path))return false;
+            var info=FileVersionInfo.GetVersionInfo(path);
+            if(new Version(info.FileMajorPart,info.FileMinorPart)<new Version(14,50))return false;
+        }
+        return true;
+    }
+
     void Dependencies(StreamWriter manifest){
         string[] lines;
         using(var reader=new StreamReader(Resource("downloads")))
@@ -168,9 +179,7 @@ public class Package {
             int progress=1+19*i/lines.Length;
             int next=1+19*(++i)/lines.Length;
             string label="["+i+"/"+lines.Length+"] "+name.Split('-')[0];
-            if(kind=="vc" && File.Exists(Path.Combine(Environment.SystemDirectory,"vcomp140.dll")) &&
-               File.Exists(Path.Combine(Environment.SystemDirectory,"msvcp140.dll")) &&
-               File.Exists(Path.Combine(Environment.SystemDirectory,"vcruntime140_1.dll"))){
+            if(kind=="vc" && RuntimeReady(Environment.SystemDirectory)){
                 Stage(next,label+" 기존 Visual C++ 사용");
                 continue;
             }
@@ -188,6 +197,9 @@ public class Package {
                     proc.WaitForExit();
                     if(proc.ExitCode!=0 && proc.ExitCode!=3010 && proc.ExitCode!=1638)
                         throw new IOException("Visual C++ 설치 실패 ("+proc.ExitCode+")");
+                    Log("Visual C++ x64 exit="+proc.ExitCode);
+                    if(!RuntimeReady(Environment.SystemDirectory))
+                        throw new IOException("Visual C++ x64 14.50 이상이 필요합니다. Windows를 다시 시작한 후 설치를 다시 실행하세요.");
                 }
             }else{
                 Stage(next,label+" 압축 해제 중");

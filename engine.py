@@ -312,9 +312,14 @@ def test():
 if __name__ == "__main__":
     if "--check-install" in sys.argv:
         # Verify native libraries, OCR weights and the CPU fallback without needing a GPU.
+        import faulthandler
+        faulthandler.enable()
+        print("Checking OCR", flush=True)
         recognizer(True)
+        print("Checking CTranslate2", flush=True)
         if not translate_light("Hello", "eng").strip():
             raise RuntimeError("Lightweight translator returned no text")
+        print("Checking llama-server", flush=True)
         subprocess.run([str(root / "llama/llama-server.exe"), "--version"], check=True,
                        timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
     elif "--test" in sys.argv:
